@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BidVault — Live Auction</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --surface2: #1c1c28;
+    --surface3: #242434;
+    --border: #2e2e42;
+    --gold: #c9a84c;
+    --gold2: #e8c96e;
+    --gold-dim: rgba(201,168,76,0.15);
+    --red: #e05252;
+    --green: #52c98a;
+    --blue: #5288e0;
+    --text: #f0efea;
+    --text2: #9998b0;
+    --text3: #5a596e;
+    --urgent: #e05252;
+    --glow: 0 0 30px rgba(201,168,76,0.15);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'DM Sans', sans-serif; min-height: 100vh; overflow-x: hidden; }
+
+  /* NOISE OVERLAY */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 999; opacity: 0.4;
+  }
+
+  /* HEADER */
+  header {
+    background: linear-gradient(180deg, rgba(10,10,15,0.98) 0%, rgba(10,10,15,0.92) 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 0 2rem;
+    display: flex; align-items: center; justify-content: space-between;
+    height: 70px;
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(20px);
+  }
+  .logo {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.6rem; font-weight: 900;
+    color: var(--gold);
+    letter-spacing: -0.5px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .logo span { color: var(--text); }
+  .logo-dot { width: 8px; height: 8px; background: var(--gold); border-radius: 50%; display: inline-block; margin-left: 2px; animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.7)} }
+
+  nav { display: flex; gap: 4px; }
+  .tab-btn {
+    background: none; border: 1px solid transparent;
+    color: var(--text2); font-family: 'DM Sans', sans-serif; font-size: 0.85rem; font-weight: 500;
+    padding: 8px 20px; border-radius: 8px; cursor: pointer;
+    transition: all 0.2s; letter-spacing: 0.5px; text-transform: uppercase;
+  }
+  .tab-btn:hover { color: var(--text); border-color: var(--border); }
+  .tab-btn.active { background: var(--gold-dim); color: var(--gold); border-color: rgba(201,168,76,0.3); }
+
+  .live-badge {
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(224,82,82,0.12); border: 1px solid rgba(224,82,82,0.3);
+    color: var(--red); font-size: 0.75rem; font-weight: 600;
+    padding: 6px 14px; border-radius: 20px; letter-spacing: 1px; text-transform: uppercase;
+  }
+  .live-dot { width: 6px; height: 6px; background: var(--red); border-radius: 50%; animation: pulse 1s infinite; }
+
+  /* TABS */
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  /* MAIN AUCTION VIEW */
+  .auction-main { padding: 2rem; max-width: 1600px; margin: 0 auto; }
+
+  .section-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 2rem;
+  }
+  .section-title {
+    font-family: 'Playfair Display', serif; font-size: 1.8rem; font-weight: 700;
+    color: var(--text);
+  }
+  .section-subtitle { color: var(--text2); font-size: 0.85rem; margin-top: 4px; }
+  .lot-count-badge {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text2); font-size: 0.8rem; padding: 6px 14px; border-radius: 20px;
+    font-family: 'DM Mono', monospace;
+  }
+
+  /* LOT GRID */
+  .lots-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 24px;
+  }
+
+  /* LOT CARD */
+  .lot-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s;
+    position: relative;
+    display: flex; flex-direction: column;
+  }
+  .lot-card:hover { transform: translateY(-3px); border-color: rgba(201,168,76,0.4); box-shadow: var(--glow); }
+  .lot-card.urgent { border-color: rgba(224,82,82,0.4); }
+  .lot-card.urgent:hover { border-color: rgba(224,82,82,0.7); box-shadow: 0 0 30px rgba(224,82,82,0.12); }
+  .lot-card.ended { opacity: 0.55; pointer-events: none; }
+
+  /* PHOTO GALLERY */
+  .lot-gallery { position: relative; height: 220px; overflow: hidden; background: var(--surface2); cursor: pointer; }
+  .lot-gallery img {
+    width: 100%; height: 100%; object-fit: cover;
+    position: absolute; inset: 0;
+    transition: opacity 0.4s;
+    opacity: 0;
+  }
+  .lot-gallery img.active { opacity: 1; }
+  .gallery-nav {
+    position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 5px; z-index: 2;
+  }
+  .gallery-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: rgba(255,255,255,0.35); cursor: pointer;
+    transition: background 0.2s, transform 0.2s;
+    border: none;
+  }
+  .gallery-dot.active { background: var(--gold); transform: scale(1.3); }
+  .gallery-arrows {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; z-index: 2; opacity: 0; transition: opacity 0.2s;
+  }
+  .lot-gallery:hover .gallery-arrows { opacity: 1; }
+  .garr {
+    background: rgba(0,0,0,0.6); border: none; color: #fff;
+    width: 30px; height: 30px; border-radius: 50%; cursor: pointer; font-size: 0.9rem;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.2s;
+  }
+  .garr:hover { background: var(--gold); color: #000; }
+
+  .lot-number-badge {
+    position: absolute; top: 12px; left: 12px;
+    background: rgba(0,0,0,0.7); backdrop-filter: blur(8px);
+    color: var(--gold); font-family: 'DM Mono', monospace; font-size: 0.72rem; font-weight: 500;
+    padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(201,168,76,0.3);
+    z-index: 3; letter-spacing: 1px;
+  }
+  .photo-count-badge {
+    position: absolute; top: 12px; right: 12px;
+    background: rgba(0,0,0,0.7); backdrop-filter: blur(8px);
+    color: var(--text2); font-size: 0.72rem;
+    padding: 4px 10px; border-radius: 6px;
+    z-index: 3;
+  }
+  .no-photo-placeholder {
+    width: 100%; height: 100%; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 8px;
+    color: var(--text3); font-size: 0.8rem;
+  }
+  .no-photo-placeholder svg { opacity: 0.3; }
+
+  /* LOT BODY */
+  .lot-body { padding: 18px; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+
+  .lot-title { font-family: 'Playfair Display', serif; font-size: 1.1rem; font-weight: 700; color: var(--text); line-height: 1.3; }
+  .lot-desc { font-size: 0.82rem; color: var(--text2); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  .lot-meta { display: flex; flex-direction: column; gap: 8px; }
+
+  .bid-row { display: flex; align-items: center; justify-content: space-between; }
+  .bid-label { font-size: 0.72rem; color: var(--text3); text-transform: uppercase; letter-spacing: 1px; font-weight: 500; }
+  .current-bid {
+    font-family: 'Playfair Display', serif; font-size: 1.5rem; font-weight: 700;
+    color: var(--gold);
+  }
+  .bid-count { font-size: 0.75rem; color: var(--text2); font-family: 'DM Mono', monospace; }
+
+  /* TIMER */
+  .timer-row { display: flex; align-items: center; justify-content: space-between; }
+  .timer-wrap { display: flex; align-items: center; gap: 8px; }
+  .timer-icon { font-size: 0.85rem; }
+  .timer-display {
+    font-family: 'DM Mono', monospace; font-size: 0.95rem; font-weight: 500;
+    color: var(--green);
+    transition: color 0.3s;
+  }
+  .timer-display.warn { color: #e8a84c; }
+  .timer-display.urgent { color: var(--red); animation: blink 0.8s infinite; }
+  .timer-display.ended { color: var(--text3); }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .timer-bar-wrap { background: var(--surface2); border-radius: 3px; height: 3px; width: 100%; margin-top: 4px; }
+  .timer-bar { height: 100%; border-radius: 3px; background: var(--green); transition: width 1s linear, background 0.5s; }
+  .timer-bar.warn { background: #e8a84c; }
+  .timer-bar.urgent { background: var(--red); }
+
+  /* BID ACTION */
+  .lot-footer { padding: 14px 18px 18px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+  .bid-input-wrap { flex: 1; position: relative; }
+  .bid-input {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-family: 'DM Sans', sans-serif; font-size: 0.9rem;
+    padding: 10px 14px 10px 30px; border-radius: 10px;
+    transition: border-color 0.2s;
+    outline: none;
+  }
+  .bid-input:focus { border-color: var(--gold); }
+  .bid-currency {
+    position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+    color: var(--text3); font-size: 0.85rem; pointer-events: none;
+  }
+  .bid-btn {
+    background: var(--gold); color: #0a0a0f;
+    border: none; font-family: 'DM Sans', sans-serif; font-size: 0.85rem; font-weight: 600;
+    padding: 10px 18px; border-radius: 10px; cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+    white-space: nowrap; letter-spacing: 0.3px;
+  }
+  .bid-btn:hover { background: var(--gold2); transform: scale(1.02); }
+  .bid-btn:active { transform: scale(0.98); }
+
+  /* BID HISTORY */
+  .bid-history-toggle {
+    background: none; border: none; color: var(--text3); font-size: 0.78rem;
+    cursor: pointer; text-decoration: underline; text-decoration-color: transparent;
+    padding: 0 18px 10px; transition: color 0.2s;
+    font-family: 'DM Sans', sans-serif;
+  }
+  .bid-history-toggle:hover { color: var(--text2); text-decoration-color: var(--text3); }
+  .bid-history {
+    display: none; padding: 0 18px 14px;
+    max-height: 140px; overflow-y: auto;
+  }
+  .bid-history.open { display: block; }
+  .bid-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 0; border-bottom: 1px solid var(--surface2);
+    font-size: 0.8rem;
+  }
+  .bid-item:last-child { border-bottom: none; }
+  .bid-item-name { color: var(--text2); }
+  .bid-item-amount { font-family: 'DM Mono', monospace; color: var(--gold); font-weight: 500; }
+  .bid-item-time { color: var(--text3); font-size: 0.72rem; }
+
+  /* ENDED OVERLAY */
+  .ended-overlay {
+    position: absolute; inset: 0; background: rgba(10,10,15,0.65);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 5; backdrop-filter: blur(3px);
+  }
+  .ended-label {
+    background: rgba(224,82,82,0.15); border: 1px solid rgba(224,82,82,0.4);
+    color: var(--red); font-family: 'DM Mono', monospace; font-size: 0.9rem;
+    padding: 10px 24px; border-radius: 10px; letter-spacing: 2px; text-transform: uppercase;
+  }
+
+  /* EMPTY STATE */
+  .empty-state {
+    text-align: center; padding: 80px 20px; color: var(--text3);
+    grid-column: 1 / -1;
+  }
+  .empty-state-icon { font-size: 3rem; margin-bottom: 16px; opacity: 0.3; }
+  .empty-state h3 { font-family: 'Playfair Display', serif; font-size: 1.4rem; color: var(--text2); margin-bottom: 8px; }
+
+  /* MANAGEMENT TAB */
+  .mgmt-wrap { max-width: 900px; margin: 0 auto; padding: 2rem; }
+  .mgmt-header { margin-bottom: 2rem; }
+  .mgmt-title { font-family: 'Playfair Display', serif; font-size: 1.8rem; font-weight: 700; }
+  .mgmt-subtitle { color: var(--text2); font-size: 0.85rem; margin-top: 4px; }
+
+  .add-lot-form {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 28px; margin-bottom: 2rem;
+  }
+  .form-title {
+    font-family: 'Playfair Display', serif; font-size: 1.1rem; font-weight: 700;
+    margin-bottom: 20px; display: flex; align-items: center; gap: 10px; color: var(--gold);
+  }
+
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .form-group { display: flex; flex-direction: column; gap: 6px; }
+  .form-group.full { grid-column: 1 / -1; }
+  .form-label { font-size: 0.78rem; color: var(--text2); font-weight: 500; letter-spacing: 0.5px; text-transform: uppercase; }
+  .form-input, .form-textarea, .form-select {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-family: 'DM Sans', sans-serif; font-size: 0.9rem;
+    padding: 11px 14px; border-radius: 10px; outline: none;
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+  .form-input:focus, .form-textarea:focus, .form-select:focus { border-color: var(--gold); }
+  .form-textarea { resize: vertical; min-height: 80px; }
+  .form-select { cursor: pointer; }
+
+  /* TIME INPUT ROW */
+  .time-inputs { display: flex; gap: 10px; align-items: center; }
+  .time-unit-wrap { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .time-unit-label { font-size: 0.7rem; color: var(--text3); text-align: center; }
+  .time-input {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-family: 'DM Mono', monospace; font-size: 1rem;
+    padding: 10px; border-radius: 10px; outline: none; text-align: center; width: 100%;
+    transition: border-color 0.2s;
+  }
+  .time-input:focus { border-color: var(--gold); }
+  .time-sep { color: var(--text3); font-size: 1.2rem; padding-top: 16px; }
+
+  /* PHOTO UPLOAD */
+  .photo-upload-area {
+    border: 2px dashed var(--border); border-radius: 12px;
+    padding: 24px; text-align: center; cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    position: relative;
+  }
+  .photo-upload-area:hover { border-color: var(--gold); background: var(--gold-dim); }
+  .photo-upload-area input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .photo-upload-icon { font-size: 1.5rem; margin-bottom: 8px; }
+  .photo-upload-text { font-size: 0.82rem; color: var(--text2); }
+  .photo-preview-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .photo-thumb {
+    width: 70px; height: 70px; border-radius: 8px; object-fit: cover;
+    border: 2px solid var(--border); position: relative; display: inline-block;
+  }
+  .photo-thumb-wrap { position: relative; display: inline-block; }
+  .photo-thumb-wrap img { width: 70px; height: 70px; border-radius: 8px; object-fit: cover; border: 2px solid var(--border); display: block; }
+  .remove-photo {
+    position: absolute; top: -6px; right: -6px;
+    background: var(--red); color: #fff; border: none;
+    width: 18px; height: 18px; border-radius: 50%; cursor: pointer; font-size: 10px;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .form-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+  .btn-primary {
+    background: var(--gold); color: #0a0a0f; border: none;
+    font-family: 'DM Sans', sans-serif; font-size: 0.88rem; font-weight: 600;
+    padding: 12px 28px; border-radius: 10px; cursor: pointer;
+    transition: background 0.2s, transform 0.1s; letter-spacing: 0.3px;
+  }
+  .btn-primary:hover { background: var(--gold2); transform: scale(1.02); }
+  .btn-secondary {
+    background: var(--surface2); color: var(--text2); border: 1px solid var(--border);
+    font-family: 'DM Sans', sans-serif; font-size: 0.88rem; font-weight: 500;
+    padding: 12px 20px; border-radius: 10px; cursor: pointer;
+    transition: background 0.2s;
+  }
+  .btn-secondary:hover { background: var(--surface3); color: var(--text); }
+
+  /* LOT MANAGEMENT LIST */
+  .mgmt-lots { display: flex; flex-direction: column; gap: 12px; }
+  .mgmt-lot-item {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 20px;
+    display: flex; align-items: center; gap: 16px;
+  }
+  .mgmt-lot-thumb { width: 60px; height: 60px; border-radius: 8px; object-fit: cover; background: var(--surface2); flex-shrink: 0; }
+  .mgmt-lot-thumb-placeholder { width: 60px; height: 60px; border-radius: 8px; background: var(--surface2); flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--text3); font-size: 1.2rem; }
+  .mgmt-lot-info { flex: 1; }
+  .mgmt-lot-name { font-weight: 600; font-size: 0.95rem; margin-bottom: 4px; }
+  .mgmt-lot-meta { font-size: 0.78rem; color: var(--text2); font-family: 'DM Mono', monospace; }
+  .mgmt-lot-status { padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.5px; }
+  .status-active { background: rgba(82,201,138,0.15); color: var(--green); border: 1px solid rgba(82,201,138,0.3); }
+  .status-ended { background: rgba(224,82,82,0.1); color: var(--red); border: 1px solid rgba(224,82,82,0.2); }
+  .status-waiting { background: rgba(82,136,224,0.1); color: var(--blue); border: 1px solid rgba(82,136,224,0.2); }
+  .btn-danger {
+    background: rgba(224,82,82,0.1); color: var(--red); border: 1px solid rgba(224,82,82,0.2);
+    font-family: 'DM Sans', sans-serif; font-size: 0.8rem; font-weight: 500;
+    padding: 8px 16px; border-radius: 8px; cursor: pointer;
+    transition: background 0.2s;
+  }
+  .btn-danger:hover { background: rgba(224,82,82,0.2); }
+
+  /* PASSWORD MODAL */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+    backdrop-filter: blur(12px); z-index: 500;
+    display: flex; align-items: center; justify-content: center;
+    animation: fadeIn 0.25s;
+  }
+  @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+  .modal-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 20px; padding: 40px; width: 380px;
+    text-align: center;
+    animation: slideUp 0.3s cubic-bezier(0.34,1.56,0.64,1);
+  }
+  @keyframes slideUp { from{transform:translateY(30px);opacity:0} to{transform:translateY(0);opacity:1} }
+  .modal-icon { font-size: 2.5rem; margin-bottom: 16px; }
+  .modal-title { font-family: 'Playfair Display', serif; font-size: 1.4rem; font-weight: 700; margin-bottom: 8px; }
+  .modal-subtitle { color: var(--text2); font-size: 0.85rem; margin-bottom: 24px; }
+  .modal-input {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-family: 'DM Mono', monospace; font-size: 1.1rem;
+    padding: 14px; border-radius: 12px; outline: none; text-align: center;
+    letter-spacing: 4px; margin-bottom: 16px;
+    transition: border-color 0.2s;
+  }
+  .modal-input:focus { border-color: var(--gold); }
+  .modal-error { color: var(--red); font-size: 0.82rem; margin-bottom: 12px; min-height: 20px; }
+  .modal-btn {
+    width: 100%; background: var(--gold); color: #0a0a0f;
+    border: none; font-family: 'DM Sans', sans-serif; font-size: 0.95rem; font-weight: 600;
+    padding: 14px; border-radius: 12px; cursor: pointer;
+    transition: background 0.2s;
+  }
+  .modal-btn:hover { background: var(--gold2); }
+
+  /* BID MODAL */
+  .bid-modal-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 20px; padding: 32px; width: 420px;
+    animation: slideUp 0.3s cubic-bezier(0.34,1.56,0.64,1);
+  }
+  .bid-modal-title { font-family: 'Playfair Display', serif; font-size: 1.3rem; font-weight: 700; margin-bottom: 4px; }
+  .bid-modal-lot { color: var(--text2); font-size: 0.85rem; margin-bottom: 20px; }
+  .bid-modal-current { background: var(--surface2); border-radius: 10px; padding: 14px 18px; margin-bottom: 20px; }
+  .bid-modal-current-label { font-size: 0.75rem; color: var(--text3); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; }
+  .bid-modal-current-amount { font-family: 'Playfair Display', serif; font-size: 1.8rem; color: var(--gold); font-weight: 700; }
+  .bid-modal-form { display: flex; flex-direction: column; gap: 12px; }
+  .bid-modal-actions { display: flex; gap: 10px; margin-top: 4px; }
+
+  /* TOAST */
+  .toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 600; display: flex; flex-direction: column; gap: 10px; }
+  .toast {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-size: 0.85rem;
+    padding: 12px 18px; border-radius: 12px;
+    animation: slideInRight 0.3s ease, fadeOutDown 0.4s ease 2.6s forwards;
+    max-width: 320px; display: flex; align-items: center; gap: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+  .toast.success { border-left: 3px solid var(--green); }
+  .toast.error { border-left: 3px solid var(--red); }
+  .toast.info { border-left: 3px solid var(--gold); }
+  @keyframes slideInRight { from{transform:translateX(60px);opacity:0} to{transform:translateX(0);opacity:1} }
+  @keyframes fadeOutDown { from{opacity:1;transform:translateY(0)} to{opacity:0;transform:translateY(10px)} }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--border); }
+
+  /* RESPONSIVE */
+  @media(max-width: 768px) {
+    header { padding: 0 1rem; }
+    .auction-main, .mgmt-wrap { padding: 1rem; }
+    .form-grid { grid-template-columns: 1fr; }
+    .lots-grid { grid-template-columns: 1fr; }
+    .modal-box, .bid-modal-box { width: 90vw; padding: 28px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">Bid<span>Vault</span><span class="logo-dot"></span></div>
+  <nav>
+    <button class="tab-btn active" onclick="switchTab('auction')">🏛 Auction</button>
+    <button class="tab-btn" onclick="switchTab('management')">⚙ Management</button>
+  </nav>
+  <div class="live-badge"><span class="live-dot"></span>LIVE</div>
+</header>
+
+<!-- AUCTION TAB -->
+<div id="tab-auction" class="tab-content active">
+  <div class="auction-main">
+    <div class="section-header">
+      <div>
+        <div class="section-title">Live Auction Lots</div>
+        <div class="section-subtitle">Sorted by time remaining — closest ending first</div>
+      </div>
+      <div class="lot-count-badge" id="lot-count">0 lots</div>
+    </div>
+    <div class="lots-grid" id="lots-grid">
+      <div class="empty-state">
+        <div class="empty-state-icon">🏛</div>
+        <h3>No lots available</h3>
+        <p>Head to the Management tab to add auction lots.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MANAGEMENT TAB -->
+<div id="tab-management" class="tab-content">
+  <div class="mgmt-wrap">
+    <div class="mgmt-header">
+      <div class="mgmt-title">Lot Management</div>
+      <div class="mgmt-subtitle">Add, configure, and remove auction lots</div>
+    </div>
+
+    <!-- ADD LOT FORM -->
+    <div class="add-lot-form">
+      <div class="form-title">
+        ✦ Add New Lot
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label">Lot Title</label>
+          <input class="form-input" id="lot-title" placeholder="e.g. Vintage Rolex Submariner" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Starting Bid ($)</label>
+          <input class="form-input" id="lot-start-bid" type="number" min="0" placeholder="0.00" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Description</label>
+          <textarea class="form-textarea" id="lot-desc" placeholder="Describe the item, condition, provenance..."></textarea>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Time Limit</label>
+          <div class="time-inputs">
+            <div class="time-unit-wrap">
+              <input class="time-input" id="time-days" type="number" min="0" max="30" placeholder="0" />
+              <div class="time-unit-label">Days</div>
+            </div>
+            <div class="time-sep">:</div>
+            <div class="time-unit-wrap">
+              <input class="time-input" id="time-hours" type="number" min="0" max="23" placeholder="0" />
+              <div class="time-unit-label">Hours</div>
+            </div>
+            <div class="time-sep">:</div>
+            <div class="time-unit-wrap">
+              <input class="time-input" id="time-mins" type="number" min="0" max="59" placeholder="30" />
+              <div class="time-unit-label">Minutes</div>
+            </div>
+            <div class="time-sep">:</div>
+            <div class="time-unit-wrap">
+              <input class="time-input" id="time-secs" type="number" min="0" max="59" placeholder="0" />
+              <div class="time-unit-label">Seconds</div>
+            </div>
+          </div>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Photos</label>
+          <div class="photo-upload-area" id="upload-area">
+            <input type="file" accept="image/*" multiple id="photo-input" onchange="handlePhotoUpload(event)" />
+            <div class="photo-upload-icon">📷</div>
+            <div class="photo-upload-text">Click to upload photos (multiple allowed)</div>
+          </div>
+          <div class="photo-preview-grid" id="photo-preview"></div>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-secondary" onclick="clearForm()">Clear</button>
+        <button class="btn-primary" onclick="addLot()">+ Add Lot</button>
+      </div>
+    </div>
+
+    <!-- EXISTING LOTS -->
+    <div class="form-title" style="margin-bottom:16px; color: var(--text2); font-family: 'DM Sans', sans-serif; font-size:0.85rem; text-transform:uppercase; letter-spacing:1px;">
+      Existing Lots
+    </div>
+    <div class="mgmt-lots" id="mgmt-lots-list">
+      <div style="color:var(--text3); text-align:center; padding:30px; font-size:0.85rem;">No lots added yet.</div>
+    </div>
+  </div>
+</div>
+
+<!-- PASSWORD MODAL -->
+<div class="modal-overlay" id="password-modal">
+  <div class="modal-box">
+    <div class="modal-icon">🔐</div>
+    <div class="modal-title">Management Access</div>
+    <div class="modal-subtitle">Enter your password to access lot management</div>
+    <input class="modal-input" type="password" id="pw-input" placeholder="••••••" maxlength="20"
+           onkeydown="if(event.key==='Enter')checkPassword()" />
+    <div class="modal-error" id="pw-error"></div>
+    <button class="modal-btn" onclick="checkPassword()">Unlock</button>
+  </div>
+</div>
+
+<!-- BID MODAL -->
+<div class="modal-overlay" id="bid-modal" style="display:none;">
+  <div class="bid-modal-box">
+    <div class="bid-modal-title">Place a Bid</div>
+    <div class="bid-modal-lot" id="bid-modal-lot-name"></div>
+    <div class="bid-modal-current">
+      <div class="bid-modal-current-label">Current Highest Bid</div>
+      <div class="bid-modal-current-amount" id="bid-modal-current-amount">$0.00</div>
+    </div>
+    <div class="bid-modal-form">
+      <div class="form-group">
+        <label class="form-label">Your Name / Bidder ID</label>
+        <input class="form-input" id="bidder-name" placeholder="e.g. John D. or Bidder #42" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Your Bid ($)</label>
+        <input class="form-input" id="bid-amount-input" type="number" placeholder="Enter bid amount" />
+      </div>
+      <div class="bid-modal-actions">
+        <button class="btn-secondary" onclick="closeBidModal()" style="flex:1">Cancel</button>
+        <button class="btn-primary" onclick="submitBid()" style="flex:2">🔨 Place Bid</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST CONTAINER -->
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+// ===== STATE =====
+let lots = JSON.parse(localStorage.getItem('bidvault_lots') || '[]');
+let mgmtUnlocked = false;
+let currentBidLotId = null;
+let pendingPhotoDataUrls = [];
+let timerInterval = null;
+
+// ===== SAVE =====
+function saveLots() {
+  localStorage.setItem('bidvault_lots', JSON.stringify(lots));
+}
+
+// ===== TABS =====
+function switchTab(tab) {
+  if (tab === 'management' && !mgmtUnlocked) {
+    document.getElementById('password-modal').style.display = 'flex';
+    return;
+  }
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  const btns = document.querySelectorAll('.tab-btn');
+  btns[tab === 'auction' ? 0 : 1].classList.add('active');
+  if (tab === 'management') renderMgmtList();
+}
+
+// ===== PASSWORD =====
+function checkPassword() {
+  const pw = document.getElementById('pw-input').value;
+  if (pw === '123456') {
+    mgmtUnlocked = true;
+    document.getElementById('password-modal').style.display = 'none';
+    document.getElementById('pw-input').value = '';
+    document.getElementById('pw-error').textContent = '';
+    switchTab('management');
+  } else {
+    document.getElementById('pw-error').textContent = 'Incorrect password. Try again.';
+    document.getElementById('pw-input').value = '';
+    document.getElementById('pw-input').style.borderColor = 'var(--red)';
+    setTimeout(() => document.getElementById('pw-input').style.borderColor = '', 1500);
+  }
+}
+
+// ===== PHOTO UPLOAD =====
+function handlePhotoUpload(e) {
+  const files = Array.from(e.target.files);
+  files.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      pendingPhotoDataUrls.push(ev.target.result);
+      renderPhotoPreviews();
+    };
+    reader.readAsDataURL(file);
+  });
+  e.target.value = '';
+}
+
+function renderPhotoPreviews() {
+  const grid = document.getElementById('photo-preview');
+  grid.innerHTML = pendingPhotoDataUrls.map((src, i) =>
+    `<div class="photo-thumb-wrap">
+      <img src="${src}" />
+      <button class="remove-photo" onclick="removePhoto(${i})">✕</button>
+    </div>`
+  ).join('');
+}
+
+function removePhoto(i) {
+  pendingPhotoDataUrls.splice(i, 1);
+  renderPhotoPreviews();
+}
+
+// ===== ADD LOT =====
+function addLot() {
+  const title = document.getElementById('lot-title').value.trim();
+  const startBid = parseFloat(document.getElementById('lot-start-bid').value) || 0;
+  const desc = document.getElementById('lot-desc').value.trim();
+  const days = parseInt(document.getElementById('time-days').value) || 0;
+  const hours = parseInt(document.getElementById('time-hours').value) || 0;
+  const mins = parseInt(document.getElementById('time-mins').value) || 0;
+  const secs = parseInt(document.getElementById('time-secs').value) || 0;
+
+  if (!title) { showToast('Please enter a lot title.', 'error'); return; }
+  const totalSecs = days * 86400 + hours * 3600 + mins * 60 + secs;
+  if (totalSecs < 10) { showToast('Please set a time limit of at least 10 seconds.', 'error'); return; }
+
+  const lot = {
+    id: Date.now(),
+    title,
+    desc,
+    startBid,
+    currentBid: startBid,
+    photos: [...pendingPhotoDataUrls],
+    endTime: Date.now() + totalSecs * 1000,
+    totalDuration: totalSecs * 1000,
+    bids: [],
+    ended: false
+  };
+  lots.push(lot);
+  saveLots();
+  clearForm();
+  renderMgmtList();
+  renderAuctionGrid();
+  showToast(`"${title}" added successfully!`, 'success');
+}
+
+function clearForm() {
+  document.getElementById('lot-title').value = '';
+  document.getElementById('lot-start-bid').value = '';
+  document.getElementById('lot-desc').value = '';
+  document.getElementById('time-days').value = '';
+  document.getElementById('time-hours').value = '';
+  document.getElementById('time-mins').value = '';
+  document.getElementById('time-secs').value = '';
+  pendingPhotoDataUrls = [];
+  renderPhotoPreviews();
+}
+
+// ===== REMOVE LOT =====
+function removeLot(id) {
+  if (!confirm('Remove this lot? This cannot be undone.')) return;
+  lots = lots.filter(l => l.id !== id);
+  saveLots();
+  renderMgmtList();
+  renderAuctionGrid();
+  showToast('Lot removed.', 'info');
+}
+
+// ===== FORMAT =====
+function formatCurrency(n) {
+  return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function formatTimeLeft(ms) {
+  if (ms <= 0) return { text: 'ENDED', cls: 'ended' };
+  const secs = Math.floor(ms / 1000);
+  const d = Math.floor(secs / 86400);
+  const h = Math.floor((secs % 86400) / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  let text = '', cls = 'ok';
+  if (d > 0) text = `${d}d ${h}h ${m}m`;
+  else if (h > 0) text = `${h}h ${m}m ${s}s`;
+  else text = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  const totalSecs = ms / 1000;
+  if (totalSecs < 60) cls = 'urgent';
+  else if (totalSecs < 600) cls = 'warn';
+  return { text, cls };
+}
+
+// ===== SORT LOTS =====
+function getSortedLots() {
+  return [...lots].sort((a, b) => {
+    const aLeft = a.endTime - Date.now();
+    const bLeft = b.endTime - Date.now();
+    if (a.ended && !b.ended) return 1;
+    if (!a.ended && b.ended) return -1;
+    return aLeft - bLeft;
+  });
+}
+
+// ===== RENDER AUCTION GRID =====
+function renderAuctionGrid() {
+  const grid = document.getElementById('lots-grid');
+  const sorted = getSortedLots();
+  document.getElementById('lot-count').textContent = `${lots.length} lot${lots.length !== 1 ? 's' : ''}`;
+
+  if (lots.length === 0) {
+    grid.innerHTML = `<div class="empty-state"><div class="empty-state-icon">🏛</div><h3>No lots available</h3><p>Head to the Management tab to add auction lots.</p></div>`;
+    return;
+  }
+
+  grid.innerHTML = sorted.map(lot => {
+    const timeLeft = lot.endTime - Date.now();
+    const ended = timeLeft <= 0 || lot.ended;
+    const { text: timerText, cls: timerCls } = formatTimeLeft(ended ? 0 : timeLeft);
+    const pct = ended ? 0 : Math.min(100, (timeLeft / lot.totalDuration) * 100);
+    const photosHtml = lot.photos.length > 0
+      ? lot.photos.map((src, i) =>
+          `<img src="${src}" class="${i === 0 ? 'active' : ''}" data-idx="${i}" />`
+        ).join('') +
+        (lot.photos.length > 1
+          ? `<div class="gallery-arrows">
+               <button class="garr" onclick="event.stopPropagation();prevPhoto(${lot.id})">‹</button>
+               <button class="garr" onclick="event.stopPropagation();nextPhoto(${lot.id})">›</button>
+             </div>
+             <div class="gallery-nav">${lot.photos.map((_, i) =>
+               `<button class="gallery-dot ${i === 0 ? 'active' : ''}" onclick="event.stopPropagation();goPhoto(${lot.id},${i})"></button>`).join('')}
+             </div>`
+          : '')
+      : `<div class="no-photo-placeholder">
+           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/></svg>
+           <span>No photos</span>
+         </div>`;
+    const bidsHtml = lot.bids.length > 0
+      ? lot.bids.slice().reverse().map(b =>
+          `<div class="bid-item">
+            <span class="bid-item-name">${escHtml(b.name)}</span>
+            <span class="bid-item-amount">${formatCurrency(b.amount)}</span>
+            <span class="bid-item-time">${b.time}</span>
+          </div>`).join('')
+      : '<div style="color:var(--text3);font-size:0.8rem;padding:8px 0;">No bids yet</div>';
+
+    return `
+    <div class="lot-card${ended ? ' ended' : timerCls === 'urgent' ? ' urgent' : ''}" id="lot-card-${lot.id}">
+      ${ended ? `<div class="ended-overlay"><div class="ended-label">⏱ Auction Ended</div></div>` : ''}
+      <div class="lot-gallery" id="gallery-${lot.id}" onclick="openBidModal(${lot.id})">
+        <div class="lot-number-badge">LOT #${lot.id.toString().slice(-4)}</div>
+        ${lot.photos.length > 1 ? `<div class="photo-count-badge">📷 ${lot.photos.length}</div>` : ''}
+        ${photosHtml}
+      </div>
+      <div class="lot-body">
+        <div class="lot-title">${escHtml(lot.title)}</div>
+        ${lot.desc ? `<div class="lot-desc">${escHtml(lot.desc)}</div>` : ''}
+        <div class="lot-meta">
+          <div class="bid-row">
+            <div>
+              <div class="bid-label">Current Bid</div>
+              <div class="current-bid">${formatCurrency(lot.currentBid)}</div>
+            </div>
+            <div style="text-align:right">
+              <div class="bid-label">Bids</div>
+              <div class="bid-count">${lot.bids.length} bid${lot.bids.length !== 1 ? 's' : ''}</div>
+            </div>
+          </div>
+          <div class="timer-row">
+            <div class="timer-wrap">
+              <span class="timer-icon">⏱</span>
+              <span class="timer-display ${timerCls}" id="timer-${lot.id}">${timerText}</span>
+            </div>
+          </div>
+          <div class="timer-bar-wrap">
+            <div class="timer-bar ${timerCls}" id="tbar-${lot.id}" style="width:${pct}%"></div>
+          </div>
+        </div>
+      </div>
+      <div class="lot-footer">
+        <div class="bid-input-wrap">
+          <span class="bid-currency">$</span>
+          <input class="bid-input" id="quick-bid-${lot.id}" type="number" placeholder="Quick bid amount..." />
+        </div>
+        <button class="bid-btn" onclick="quickBid(${lot.id})">Bid Now</button>
+      </div>
+      <button class="bid-history-toggle" onclick="toggleHistory(${lot.id})">View bid history (${lot.bids.length})</button>
+      <div class="bid-history" id="hist-${lot.id}">${bidsHtml}</div>
+    </div>`;
+  }).join('');
+
+  // Auto-start gallery rotation
+  sorted.forEach(lot => {
+    if (lot.photos.length > 1) autoRotate(lot.id);
+  });
+}
+
+// ===== GALLERY =====
+const galleryTimers = {};
+const galleryIdx = {};
+function getGalleryIdx(id) { return galleryIdx[id] || 0; }
+
+function setGalleryPhoto(lotId, idx) {
+  const gallery = document.getElementById('gallery-' + lotId);
+  if (!gallery) return;
+  const imgs = gallery.querySelectorAll('img');
+  const dots = gallery.querySelectorAll('.gallery-dot');
+  if (imgs.length === 0) return;
+  if (idx < 0) idx = imgs.length - 1;
+  if (idx >= imgs.length) idx = 0;
+  galleryIdx[lotId] = idx;
+  imgs.forEach((img, i) => img.classList.toggle('active', i === idx));
+  dots.forEach((dot, i) => dot.classList.toggle('active', i === idx));
+}
+
+function nextPhoto(lotId) { setGalleryPhoto(lotId, getGalleryIdx(lotId) + 1); }
+function prevPhoto(lotId) { setGalleryPhoto(lotId, getGalleryIdx(lotId) - 1); }
+function goPhoto(lotId, idx) { setGalleryPhoto(lotId, idx); }
+
+function autoRotate(lotId) {
+  if (galleryTimers[lotId]) clearInterval(galleryTimers[lotId]);
+  galleryTimers[lotId] = setInterval(() => {
+    const lot = lots.find(l => l.id === lotId);
+    if (!lot || lot.photos.length <= 1) return;
+    nextPhoto(lotId);
+  }, 3500);
+}
+
+// ===== TIMER TICK =====
+function tickTimers() {
+  const now = Date.now();
+  lots.forEach(lot => {
+    if (lot.ended) return;
+    const left = lot.endTime - now;
+    const timerEl = document.getElementById('timer-' + lot.id);
+    const tbarEl = document.getElementById('tbar-' + lot.id);
+    const cardEl = document.getElementById('lot-card-' + lot.id);
+    if (!timerEl) return;
+    if (left <= 0) {
+      lot.ended = true;
+      saveLots();
+      renderAuctionGrid();
+      if (lot.bids.length > 0) {
+        const winner = lot.bids[lot.bids.length - 1];
+        showToast(`🔨 "${lot.title}" sold to ${winner.name} for ${formatCurrency(winner.amount)}!`, 'success');
+      } else {
+        showToast(`⏱ "${lot.title}" ended with no bids.`, 'info');
+      }
+      return;
+    }
+    const { text, cls } = formatTimeLeft(left);
+    timerEl.textContent = text;
+    timerEl.className = `timer-display ${cls}`;
+    const pct = Math.min(100, (left / lot.totalDuration) * 100);
+    if (tbarEl) { tbarEl.style.width = pct + '%'; tbarEl.className = `timer-bar ${cls}`; }
+    if (cardEl) { cardEl.classList.toggle('urgent', cls === 'urgent'); }
+  });
+}
+
+// ===== QUICK BID =====
+function quickBid(lotId) {
+  const input = document.getElementById('quick-bid-' + lotId);
+  const amount = parseFloat(input.value);
+  if (!amount || amount <= 0) { showToast('Please enter a valid bid amount.', 'error'); return; }
+  placeBid(lotId, 'Anonymous Bidder', amount);
+  input.value = '';
+}
+
+// ===== BID MODAL =====
+function openBidModal(lotId) {
+  const lot = lots.find(l => l.id === lotId);
+  if (!lot || lot.ended) return;
+  currentBidLotId = lotId;
+  document.getElementById('bid-modal-lot-name').textContent = lot.title;
+  document.getElementById('bid-modal-current-amount').textContent = formatCurrency(lot.currentBid);
+  document.getElementById('bidder-name').value = '';
+  document.getElementById('bid-amount-input').value = '';
+  document.getElementById('bid-modal').style.display = 'flex';
+}
+
+function closeBidModal() {
+  document.getElementById('bid-modal').style.display = 'none';
+  currentBidLotId = null;
+}
+
+function submitBid() {
+  const name = document.getElementById('bidder-name').value.trim() || 'Anonymous';
+  const amount = parseFloat(document.getElementById('bid-amount-input').value);
+  if (!amount || amount <= 0) { showToast('Please enter a valid bid amount.', 'error'); return; }
+  placeBid(currentBidLotId, name, amount);
+  closeBidModal();
+}
+
+function placeBid(lotId, name, amount) {
+  const lot = lots.find(l => l.id === lotId);
+  if (!lot || lot.ended) return;
+  if (amount <= lot.currentBid) {
+    showToast(`Your bid must exceed ${formatCurrency(lot.currentBid)}.`, 'error');
+    return;
+  }
+  const now = new Date();
+  lot.bids.push({
+    name,
+    amount,
+    time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  });
+  lot.currentBid = amount;
+  saveLots();
+  renderAuctionGrid();
+  showToast(`🔨 Bid of ${formatCurrency(amount)} placed by ${name}!`, 'success');
+}
+
+// ===== HISTORY TOGGLE =====
+function toggleHistory(lotId) {
+  const el = document.getElementById('hist-' + lotId);
+  el.classList.toggle('open');
+}
+
+// ===== MGMT LIST =====
+function renderMgmtList() {
+  const container = document.getElementById('mgmt-lots-list');
+  if (lots.length === 0) {
+    container.innerHTML = '<div style="color:var(--text3);text-align:center;padding:30px;font-size:0.85rem;">No lots added yet.</div>';
+    return;
+  }
+  const sorted = getSortedLots();
+  container.innerHTML = sorted.map(lot => {
+    const left = lot.endTime - Date.now();
+    const ended = left <= 0 || lot.ended;
+    const { text } = formatTimeLeft(ended ? 0 : left);
+    const thumb = lot.photos.length > 0
+      ? `<img class="mgmt-lot-thumb" src="${lot.photos[0]}" />`
+      : `<div class="mgmt-lot-thumb-placeholder">🖼</div>`;
+    const statusCls = ended ? 'status-ended' : 'status-active';
+    const statusLabel = ended ? 'Ended' : 'Live';
+    return `
+    <div class="mgmt-lot-item">
+      ${thumb}
+      <div class="mgmt-lot-info">
+        <div class="mgmt-lot-name">${escHtml(lot.title)}</div>
+        <div class="mgmt-lot-meta">Start: ${formatCurrency(lot.startBid)} | Current: ${formatCurrency(lot.currentBid)} | ${lot.bids.length} bids | ⏱ ${text} | 📷 ${lot.photos.length} photo${lot.photos.length !== 1 ? 's' : ''}</div>
+      </div>
+      <span class="mgmt-lot-status ${statusCls}">${statusLabel}</span>
+      <button class="btn-danger" onclick="removeLot(${lot.id})">Remove</button>
+    </div>`;
+  }).join('');
+}
+
+// ===== TOAST =====
+function showToast(msg, type = 'info') {
+  const tc = document.getElementById('toast-container');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  const icons = { success: '✓', error: '✕', info: 'ℹ' };
+  t.innerHTML = `<span>${icons[type] || 'ℹ'}</span><span>${msg}</span>`;
+  tc.appendChild(t);
+  setTimeout(() => t.remove(), 3200);
+}
+
+// ===== HELPERS =====
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ===== INIT =====
+renderAuctionGrid();
+setInterval(tickTimers, 1000);
+setInterval(renderAuctionGrid, 30000); // re-sort every 30s
+
+// Close modals on overlay click
+document.getElementById('bid-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeBidModal();
+});
+</script>
+</body>
+</html>
